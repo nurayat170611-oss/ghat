@@ -1,63 +1,55 @@
-import { useState } from 'react';
-import { supabase } from '../lib/supabase';
+import { useState } from 'react'
+import type { Session } from '@supabase/supabase-js'
+import { supabase } from '../lib/supabase'
 
-// Вход и регистрация по email + паролю. Это пример — Codex поможет улучшить (Google-вход и т.д.).
-export function Auth() {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
-  const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState(false);
+export function Auth({ session }: { session: Session | null }) {
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setMessage('');
-    try {
-      const fn =
-        mode === 'signup'
-          ? supabase.auth.signUp({ email, password })
-          : supabase.auth.signInWithPassword({ email, password });
-      const { error } = await fn;
-      if (error) setMessage(error.message);
-      else if (mode === 'signup') setMessage('Готово! Проверь почту, если нужна подтверждалка.');
-    } catch {
-      setMessage('Что-то пошло не так. Попробуй ещё раз.');
-    } finally {
-      setBusy(false);
+  async function run(action: () => Promise<{ error: Error | null }>) {
+    setBusy(true)
+    setMessage('')
+    const { error } = await action()
+    if (error) setMessage(error.message)
+    setBusy(false)
+  }
+
+  async function signInWithGoogle() {
+    setBusy(true)
+    setMessage('')
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.origin },
+    })
+    if (error) {
+      setMessage('Не удалось открыть вход Google. Проверь настройки провайдера в Supabase.')
+      setBusy(false)
     }
   }
 
+  if (session) {
+    const name = session.user.user_metadata.full_name
+      ?? session.user.email
+      ?? 'Гостевой аккаунт'
+    return (
+      <div className="auth-current">
+        <div className="auth-avatar">{name.slice(0, 1).toUpperCase()}</div>
+        <span><b>{name}</b><small>{session.user.is_anonymous ? 'Данные хранятся на этом устройстве' : 'Аккаунт подключён'}</small></span>
+        <button disabled={busy} onClick={() => run(() => supabase.auth.signOut())}>Выйти</button>
+      </div>
+    )
+  }
+
   return (
-    <section className="card">
-      <h2>{mode === 'signin' ? 'Вход' : 'Регистрация'}</h2>
-      <form onSubmit={handleSubmit} className="form">
-        <input
-          type="email"
-          placeholder="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-        />
-        <input
-          type="password"
-          placeholder="пароль (6+ символов)"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          minLength={6}
-          required
-        />
-        <button type="submit" disabled={busy}>
-          {busy ? '…' : mode === 'signin' ? 'Войти' : 'Создать аккаунт'}
-        </button>
-      </form>
-      {message && <p className="message">{message}</p>}
-      <button
-        className="ghost"
-        onClick={() => setMode(mode === 'signin' ? 'signup' : 'signin')}
-      >
-        {mode === 'signin' ? 'Нет аккаунта? Зарегистрируйся' : 'Уже есть аккаунт? Войти'}
+    <div className="auth-options">
+      <button className="google-button" disabled={busy} onClick={signInWithGoogle}>
+        <span>G</span> Продолжить с Google
       </button>
-    </section>
-  );
+      <div className="auth-divider"><i />или<i /></div>
+      <button className="guest-button" disabled={busy} onClick={() => run(() => supabase.auth.signInAnonymously())}>
+        Играть как гость
+      </button>
+      {message && <p className="auth-message">{message}</p>}
+    </div>
+  )
 }
